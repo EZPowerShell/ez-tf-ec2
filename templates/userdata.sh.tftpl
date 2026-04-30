@@ -1,0 +1,56 @@
+#!/bin/bash
+set -euo pipefail
+
+%{ if enable_ssm ~}
+# SSM Agent — enables Session Manager shell access without requiring port 22
+%{ if os == "ubuntu" ~}
+snap install amazon-ssm-agent --classic
+systemctl enable snap.amazon-ssm-agent.amazon-ssm-agent.service
+systemctl start snap.amazon-ssm-agent.amazon-ssm-agent.service
+%{ else ~}
+%{ if os == "rhel" ~}
+dnf install -y https://s3.amazonaws.com/ec2-downloads-windows/SSMAgent/latest/linux_amd64/amazon-ssm-agent.rpm
+%{ endif ~}
+systemctl enable amazon-ssm-agent
+systemctl start amazon-ssm-agent
+%{ endif ~}
+
+%{ endif ~}
+%{ if enable_cloudwatch_agent ~}
+# CloudWatch Agent — ships memory and disk metrics not available from the EC2 hypervisor
+%{ if os == "ubuntu" ~}
+wget -q -O /tmp/amazon-cloudwatch-agent.deb \
+  https://s3.amazonaws.com/amazoncloudwatch-agent/ubuntu/amd64/latest/amazon-cloudwatch-agent.deb
+dpkg -i /tmp/amazon-cloudwatch-agent.deb
+%{ else ~}
+%{ if os == "rhel" ~}
+rpm -Uvh https://s3.amazonaws.com/amazoncloudwatch-agent/redhat/amd64/latest/amazon-cloudwatch-agent.rpm
+%{ else ~}
+dnf install -y amazon-cloudwatch-agent
+%{ endif ~}
+%{ endif ~}
+
+mkdir -p /opt/aws/amazon-cloudwatch-agent/etc
+cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWAGENT'
+{
+  "metrics": {
+    "append_dimensions": {
+      "InstanceId": "$${aws:InstanceId}"
+    },
+    "metrics_collected": {
+      "disk": {
+        "measurement": ["disk_used_percent"],
+        "resources": ["/"]
+      },
+      "mem": {
+        "measurement": ["mem_used_percent"]
+      }
+    }
+  }
+}
+CWAGENT
+
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config -m ec2 -s \
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json
+%{ endif ~}

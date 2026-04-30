@@ -41,11 +41,14 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_instance" "this" {
-  ami                    = data.aws_ami.amazon_linux.id
-  instance_type          = "t2.micro"
-  key_name               = var.key_name != null ? var.key_name : aws_key_pair.this[0].key_name
-  subnet_id              = var.subnet_id
-  vpc_security_group_ids = [aws_security_group.this.id]
+  ami                         = local.ami_id
+  iam_instance_profile        = local.any_agent_enabled ? aws_iam_instance_profile.this[0].name : null
+  instance_type               = "t2.micro"
+  key_name                    = var.key_name != null ? var.key_name : aws_key_pair.this[0].key_name
+  subnet_id                   = var.subnet_id
+  user_data                   = local.user_data
+  user_data_replace_on_change = true
+  vpc_security_group_ids      = [aws_security_group.this.id]
 
   metadata_options {
     http_put_response_hop_limit = 1
